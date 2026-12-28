@@ -311,6 +311,7 @@ class ReportPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
+
     @discord.ui.button(
         label="📝 報告書を提出する",
         style=discord.ButtonStyle.success,
