@@ -159,7 +159,7 @@ class CustomAuthView(discord.ui.View):
                 "❌ 権限エラー：Botのロールを上に配置してください。",
                 ephemeral=True,
             )
-    class ExamView(discord.ui.View):
+class ExamView(discord.ui.View):
        def __init__(self):
         super().__init__(timeout=None)
         self.attend = set()
