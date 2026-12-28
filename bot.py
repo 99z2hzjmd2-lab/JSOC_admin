@@ -160,7 +160,7 @@ class CustomAuthView(discord.ui.View):
                 ephemeral=True,
             )
     class ExamView(discord.ui.View):
-    def __init__(self):
+       def __init__(self):
         super().__init__(timeout=None)
         self.attend = set()
         self.maybe = set()
@@ -321,6 +321,162 @@ class ReportPanelView(discord.ui.View):
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
         await interaction.response.send_modal(ReportModal())
+class ApprovalView(discord.ui.View):
+    def __init__(
+        self, target_id: int, old_role_id: int = None, new_role_id: int = None
+    ):
+        super().__init__(timeout=None)
+        self.target_id = target_id
+        self.old_role_id = old_role_id
+        self.new_role_id = new_role_id
+
+    @discord.ui.button(label="✅ 承認する", style=discord.ButtonStyle.success)
+    async def ok_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message(
+                "❌ 管理者のみ操作できます。", ephemeral=True
+            )
+            return
+        member = interaction.guild.get_member(self.target_id)
+        if not member:
+            await interaction.response.send_message(
+                "⚠️ 対象者が見つかりません。", ephemeral=True
+            )
+            return
+        try:
+            if self.old_role_id:
+                old_r = interaction.guild.get_role(self.old_role_id)
+                if old_r and old_r in member.roles:
+                    await member.remove_roles(old_r)
+            if self.new_role_id:
+                new_r = interaction.guild.get_role(self.new_role_id)
+                if new_r:
+                    await member.add_roles(new_r)
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "❌ 権限エラー：Botのロールを上に配置してください。", ephemeral=True
+            )
+            return
+        embed = interaction.message.embeds[0]
+        embed.color = discord.Color.green()
+        embed.add_field(
+            name="処理結果",
+            value=f"✅ {interaction.user.display_name} が承認しました",
+            inline=False,
+        )
+        for c in self.children:
+            c.disabled = True
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="❌ 却下する", style=discord.ButtonStyle.danger)
+    async def no_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message(
+                "❌ 管理者のみ操作できます。", ephemeral=True
+            )
+            return
+        embed = interaction.message.embeds[0]
+        embed.color = discord.Color.dark_gray()
+        embed.add_field(
+            name="処理結果",
+            value=f"❌ {interaction.user.display_name} が却下しました",
+            inline=False,
+        )
+        for c in self.children:
+            c.disabled = True
+        await interaction.response.edit_message(embed=embed, view=self)
+
+@bot.tree.command(name="set_log_channel", description="自動監視ログの送信先を設定")
+@app_commands.default_permissions(administrator=True)
+async def set_log(
+    interaction: discord.Interaction, channel: discord.TextChannel
+):
+    bot_data["log_channel_id"] = channel.id
+    save_data(bot_data)
+    await interaction.response.send_message(
+        f"✅ ログ送信先を {channel.mention} に設定しました。", ephemeral=True
+    )
+
+@bot.tree.command(name="announce", description="枠線カラー付きのお知らせを送信")
+@app_commands.choices(
+    color=[
+        app_commands.Choice(name="赤枠", value="red"),
+        app_commands.Choice(name="黄枠", value="yellow"),
+        app_commands.Choice(name="緑枠", value="green"),
+        app_commands.Choice(name="青枠", value="blue"),
+    ]
+)
+@app_commands.default_permissions(administrator=True)
+async def announce(
+    interaction: discord.Interaction,
+    title: str,
+    content: str,
+    color: str = "yellow",
+):
+    cmap = {
+        "red": discord.Color.from_rgb(237, 66, 69),
+        "yellow": discord.Color.from_rgb(254, 231, 92),
+        "green": discord.Color.from_rgb(87, 242, 135),
+        "blue": discord.Color.from_rgb(88, 101, 242),
+    }
+    embed = discord.Embed(
+        title=title,
+        description=fmt(content),
+        color=cmap.get(color, discord.Color.gold()),
+    )
+    await interaction.response.send_message(
+        "✅ お知らせを送信しました。", ephemeral=True
+    )
+    await interaction.channel.send(embed=embed)
+
+@bot.tree.command(
+    name="exam_panel", description="赤枠の試験・訓練出欠パネル（🟩🟨🟥）を設置"
+)
+@app_commands.default_permissions(administrator=True)
+async def exam_panel(
+    interaction: discord.Interaction,
+    title: str,
+    datetime_str: str,
+    details: str,
+):
+    embed = discord.Embed(
+        title=f"📋 {title}",
+        description=f"**日時:** {datetime_str}\n\n{fmt(details)}\n\n下のボタンから出欠を選択してください。",
+        color=discord.Color.from_rgb(237, 66, 69),
+    )
+    view = ExamView()
+    embed = view.build_embed(embed)
+    await interaction.response.send_message(
+        "✅ 試験パネルを設置しました。", ephemeral=True
+    )
+    await interaction.channel.send(embed=embed, view=view)
+
+@bot.tree.command(
+    name="auth_panel", description="RoVer風の赤枠認証パネルを設置"
+)
+@app_commands.default_permissions(administrator=True)
+async def auth_panel(
+    interaction: discord.Interaction,
+    role: discord.Role,
+    title: str = "隊員認証システム",
+    description: str = "下のボタンを押してロールを更新・認証してください。",
+):
+    embed = discord.Embed(
+        title=title,
+        description=fmt(description),
+        color=discord.Color.from_rgb(237, 66, 69),
+    )
+    await interaction.response.send_message(
+        "✅ 認証パネルを設置しました。", ephemeral=True
+    )
+    await interaction.channel.send(
+        embed=embed, view=CustomAuthView(role_id=role.id)
+    )
+
 @bot.tree.command(
     name="punish", description="処分ログを記録し累積警告を自動判定"
 )
