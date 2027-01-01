@@ -57,6 +57,7 @@ class JSOCBot(commands.Bot):
     async def setup_hook(self):
         self.add_view(ExamView())
         self.add_view(ReportPanelView())
+        self.add_view(ReadReceiptView())
         await self.tree.sync()
 
 
@@ -323,6 +324,58 @@ class ReportPanelView(discord.ui.View):
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
         await interaction.response.send_modal(ReportModal())
+class ReadReceiptView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="✅ 既読済み (0人)",
+        style=discord.ButtonStyle.secondary,
+        custom_id="jsoc_announce_read_btn",
+    )
+    async def read_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        embed = interaction.message.embeds[0]
+        user_mention = interaction.user.mention
+
+        read_users = []
+        field_index = None
+        for i, field in enumerate(embed.fields):
+            if field.name.startswith("👀 既読者"):
+                field_index = i
+                if field.value != "なし":
+                    read_users = [u.strip() for u in field.value.split(",")]
+                break
+
+        if user_mention in read_users:
+            await interaction.response.send_message(
+                "✅ すでに既読済みになっています。", ephemeral=True
+            )
+            return
+
+        read_users.append(user_mention)
+        new_value = ", ".join(read_users)
+        if len(new_value) > 1000:
+            new_value = new_value[:990] + " ほか"
+
+        if field_index is not None:
+            embed.set_field_at(
+                field_index,
+                name=f"👀 既読者 ({len(read_users)}人)",
+                value=new_value,
+                inline=False,
+            )
+        else:
+            embed.add_field(
+                name=f"👀 既読者 ({len(read_users)}人)",
+                value=new_value,
+                inline=False,
+            )
+
+        button.label = f"✅ 既読済み ({len(read_users)}人)"
+        await interaction.response.edit_message(embed=embed, view=self)
+
 class ApprovalView(discord.ui.View):
     def __init__(
         self, target_id: int, old_role_id: int = None, new_role_id: int = None
@@ -430,10 +483,12 @@ async def announce(
         description=fmt(content),
         color=cmap.get(color, discord.Color.gold()),
     )
+    embed.add_field(name="👀 既読者 (0人)", value="なし", inline=False)
+
     await interaction.response.send_message(
         "✅ お知らせを送信しました。", ephemeral=True
     )
-    await interaction.channel.send(embed=embed)
+    await interaction.channel.send(embed=embed ,view=ReadReceiptView())
 
 @bot.tree.command(
     name="exam_panel", description="赤枠の試験・訓練出欠パネル（🟩🟨🟥）を設置"
